@@ -12,7 +12,11 @@ from pathlib import Path
 
 def run_remote_check(project_root: Path) -> None:
     """Archive HEAD, check it remotely, and return its test verdict."""
-    config_path = project_root / "local" / "config.toml"
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=project_root, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    config_path = Path(common).parent / "local" / "config.toml"
     if not config_path.is_file():
         raise RuntimeError(
             f"Missing {config_path}; configure remote_test.host and remote_test.python"
@@ -22,11 +26,8 @@ def run_remote_check(project_root: Path) -> None:
     remote = config.get("remote_test", {})
     host = remote.get("host")
     python = remote.get("python")
-    browsers = remote.get("playwright_browsers_path")
-    if not all(isinstance(value, str) and value for value in (host, python, browsers)):
-        raise RuntimeError(
-            f"{config_path} must define remote_test.host, python, and playwright_browsers_path"
-        )
+    if not all(isinstance(value, str) and value for value in (host, python)):
+        raise RuntimeError(f"{config_path} must define remote_test.host and python")
 
     dirty = subprocess.run(
         ["git", "status", "--porcelain"], cwd=project_root,
@@ -43,19 +44,30 @@ def run_remote_check(project_root: Path) -> None:
         capture_output=True, check=True,
     ).stdout
     destination = f"/tmp/auto-gui-check-{commit}"
-    ssh = [
-        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host,
-    ]
+    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host]
     subprocess.run(
-        ssh + [f"mkdir -p {shlex.quote(destination)} && tar -x -C {shlex.quote(destination)}"],
+        ssh + [f"rm -rf {shlex.quote(destination)} && mkdir -p {shlex.quote(destination)} "
+               f"&& tar -x -C {shlex.quote(destination)}"],
         input=archive, check=True,
     )
     print(f"Checking {commit} on {host}; no tests run on this Mac", flush=True)
-    command = (
-        f"cd {shlex.quote(destination)} && "
-        f"PLAYWRIGHT_BROWSERS_PATH={shlex.quote(browsers)} "
-        f"{shlex.quote(python)} ./run check > remote-check.log 2>&1; "
-        "rc=$?; /usr/bin/tail -60 remote-check.log; exit $rc"
-    )
+    target = shlex.quote(destination)
+    command = f"""
+set -u
+[ "$(hostname -s)" != "Darrens-MBP" ] || {{ echo 'Refusing to test on the laptop' >&2; exit 1; }}
+if /usr/sbin/lsof -nP -iTCP:2000 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo 'Refusing: a live service listens on port 2000 on the test Mac' >&2; exit 1
+fi
+cd {target}
+export PLAYWRIGHT_BROWSERS_PATH={shlex.quote(destination + "/browsers")}
+{{ {shlex.quote(python)} -m venv .venv \
+  && .venv/bin/python -m pip install -q -r requirements.txt \
+  && .venv/bin/python -m playwright install chromium; }} > remote-install.log 2>&1 \
+  || {{ /usr/bin/tail -30 remote-install.log; exit 1; }}
+.venv/bin/python ./run check > remote-check.log 2>&1
+rc=$?
+/usr/bin/tail -60 remote-check.log
+exit $rc
+"""
     result = subprocess.run(ssh + [command])
     sys.exit(result.returncode)
