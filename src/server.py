@@ -39,7 +39,8 @@ from state_manager import (
 )
 
 from fastapi import WebSocket
-from proxy import proxy_http_request, proxy_websocket
+from access import for_client, visible_to
+from proxy import proxy_http_request, proxy_websocket, resolve_item
 
 
 # Scan interval in seconds
@@ -225,6 +226,9 @@ async def state_error_handler(_request: Request, exc: StateError):
 async def proxy_route(request: Request, name: str, path: str = ""):
     """Transparent reverse proxy: routes iframe traffic through Auto-GUI so
     embedded apps become same-origin, enabling automatic URL tracking."""
+    item = resolve_item(name)
+    if item is not None and not visible_to(item, _client_host(request)):
+        return Response(content=f"Unknown process: {name}", status_code=404)
     return await proxy_http_request(name, path, request)
 
 
@@ -232,6 +236,10 @@ async def proxy_route(request: Request, name: str, path: str = ""):
 @app.websocket("/proxy/{name}/{path:path}")
 async def proxy_ws_route(ws: WebSocket, name: str, path: str = ""):
     """Proxy WebSocket upgrades through Auto-GUI."""
+    item = resolve_item(name)
+    if item is not None and not visible_to(item, _client_host(ws)):
+        await ws.close(code=1008)
+        return
     await proxy_websocket(name, path, ws)
 
 
@@ -239,6 +247,11 @@ async def proxy_ws_route(ws: WebSocket, name: str, path: str = ""):
 async def healthz():
     """Liveness probe. Must not touch state or the process scan."""
     return "ok"
+
+
+def _client_host(connection) -> str | None:
+    """The connecting peer address; the dashboard has no trusted forwarder."""
+    return connection.client.host if connection.client else None
 
 
 def _page_context(items, last_scan, selected, iframe_path):
@@ -258,7 +271,7 @@ async def index(request: Request):
     return templates.TemplateResponse(
         request,
         "index.html",
-        _page_context(get_all_visible_items(), get_last_scan(), None, ""),
+        _page_context(for_client(get_all_visible_items(), _client_host(request)), get_last_scan(), None, ""),
     )
 
 
@@ -272,9 +285,9 @@ async def api_changes(response: Response, since: int = 0):
 
 
 @app.get("/api/processes")
-async def api_processes():
+async def api_processes(request: Request):
     """Return current processes and websites as JSON for polling."""
-    items = get_all_visible_items()
+    items = for_client(get_all_visible_items(), _client_host(request))
     last_scan = get_last_scan()
     return {
         "processes": items,
@@ -298,5 +311,5 @@ async def process_page(request: Request, name: str, iframe_path: str = ""):
     return templates.TemplateResponse(
         request,
         "index.html",
-        _page_context(get_all_visible_items(), get_last_scan(), name, iframe_path),
+        _page_context(for_client(get_all_visible_items(), _client_host(request)), get_last_scan(), name, iframe_path),
     )

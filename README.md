@@ -54,6 +54,12 @@ See what you've added:
 ./run list
 ```
 
+Auto-GUI listens on every interface and proxies whatever it lists, so a site that only listens on `127.0.0.1` would become reachable from your network through the dashboard. Pin such a site with `--loopback-only`: it is then listed and proxied only for browsers on this Mac, and other clients get a 404:
+
+```bash
+./run add "Moss Triptych" http://127.0.0.1:8427 --loopback-only
+```
+
 Remove one you no longer need:
 
 ```bash

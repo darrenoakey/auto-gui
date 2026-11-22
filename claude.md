@@ -68,12 +68,16 @@ Port-based apps use the canonical `/proxy/{name}/` directory URL so relative ass
 ### is_html Persistence
 Once a process is identified as `is_html: true`, it **stays that way forever** - never rechecked or downgraded. This prevents GUI apps from disappearing if they're temporarily unavailable during a scan. Non-HTML processes continue to be checked (they might become GUI apps). A GUI app only disappears when completely removed from auto.
 
+### Loopback-only entries
+`src/access.py` hides a website marked `loopback_only` (set by `./run add --loopback-only`) from every non-loopback client: it is left out of `/`, `/{name}` and `/api/processes`, and `/proxy/{name}` returns 404 and WebSocket upgrades close with 1008. The check uses the socket peer address; there is no trusted forwarding header. Use it for any pinned app that binds only to 127.0.0.1, so the dashboard never widens that app's access.
+
 ## Commands
 
 ```bash
 ./run serve              # Start server on port 2000
+./run deploy             # auto -q restart auto-gui, then wait for /healthz
 ./run test               # Run pytest
-./run add "name" url     # Add manual website
+./run add "name" url     # Add manual website (--loopback-only: this Mac only)
 ./run remove name        # Remove website
 ./run list               # List websites
 ```

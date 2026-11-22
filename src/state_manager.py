@@ -231,9 +231,10 @@ def get_last_scan() -> Optional[str]:
     return state.get("last_scan")
 
 
-def add_website(name: str, url: str) -> dict:
+def add_website(name: str, url: str, loopback_only: bool = False) -> dict:
     """
     Adds a manual website entry.
+    A loopback_only entry is listed and proxied only for clients on this machine.
     Returns the website dict.
     """
     state = load_state()
@@ -246,6 +247,8 @@ def add_website(name: str, url: str) -> dict:
         "icon_status": "pending",
         "is_website": True,
     }
+    if loopback_only:
+        state["websites"][name]["loopback_only"] = True
     save_state(state)
     note("websites", name=name)
     return state["websites"][name]

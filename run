@@ -9,6 +9,7 @@ Commands:
     list    List all manual websites
     test    Run tests
     check   Run all quality gates
+    deploy  Restart the auto-managed server and wait until it answers
 """
 import argparse
 import hashlib
@@ -143,8 +144,9 @@ def run_add(args):
         print("Use 'remove' first if you want to change it.")
         sys.exit(1)
 
-    add_website(args.name, args.url)
-    print(f"Added website '{args.name}' -> {args.url}")
+    add_website(args.name, args.url, loopback_only=args.loopback_only)
+    scope = " (this Mac only)" if args.loopback_only else ""
+    print(f"Added website '{args.name}' -> {args.url}{scope}")
 
 
 def run_remove(args):
@@ -171,7 +173,37 @@ def run_list(args):
 
     print("Manual websites:")
     for w in websites:
-        print(f"  {w['name']}: {w['url']}")
+        scope = " (this Mac only)" if w.get("loopback_only") else ""
+        print(f"  {w['name']}: {w['url']}{scope}")
+
+
+DEPLOY_SERVICE = "auto-gui"
+DEPLOY_HEALTH_URL = "http://127.0.0.1:2000/healthz"
+DEPLOY_WAIT_SECONDS = 600
+
+
+def run_deploy(args):
+    """Restart production under auto and wait until /healthz answers.
+
+    The first start after a requirements change rebuilds .venv, which can take
+    minutes, so the wait is generous. Exits nonzero if it never answers.
+    """
+    import time
+    import urllib.request
+
+    subprocess.run(["auto", "-q", "restart", DEPLOY_SERVICE], check=True)
+    deadline = time.monotonic() + DEPLOY_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(DEPLOY_HEALTH_URL, timeout=5) as response:
+                if response.status == 200 and response.read() == b"ok":
+                    print(f"{DEPLOY_SERVICE} is answering at {DEPLOY_HEALTH_URL}")
+                    return
+        except OSError:
+            pass
+        time.sleep(2)
+    print(f"{DEPLOY_SERVICE} did not answer {DEPLOY_HEALTH_URL} within {DEPLOY_WAIT_SECONDS}s")
+    sys.exit(1)
 
 
 def main():
@@ -202,10 +234,19 @@ def main():
     check_parser = subparsers.add_parser("check", help="Run all quality gates")
     check_parser.set_defaults(func=run_check)
 
+    # deploy command
+    deploy_parser = subparsers.add_parser("deploy", help="Restart production and wait until healthy")
+    deploy_parser.set_defaults(func=run_deploy)
+
     # add command
     add_parser = subparsers.add_parser("add", help="Add a manual website to the dashboard")
     add_parser.add_argument("name", help="Display name for the website")
     add_parser.add_argument("url", help="URL of the website (e.g., https://example.com)")
+    add_parser.add_argument(
+        "--loopback-only",
+        action="store_true",
+        help="List and proxy it only for browsers on this Mac (for apps bound to 127.0.0.1)",
+    )
     add_parser.set_defaults(func=run_add)
 
     # remove command

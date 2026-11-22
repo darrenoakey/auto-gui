@@ -39,6 +39,11 @@ def _items_by_name() -> dict[str, dict]:
     return {item["name"]: item for item in get_all_visible_items()}
 
 
+def resolve_item(name: str) -> Optional[dict]:
+    """The visible dashboard entry called *name*, or None."""
+    return _items_by_name().get(name)
+
+
 def resolve_backend(name: str) -> Optional[str]:
     """Return the backend base URL (no trailing slash) for *name*, or None.
 
