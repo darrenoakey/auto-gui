@@ -4,14 +4,20 @@ import asyncio
 import pytest
 
 
-@pytest.fixture
-def event_loop_policy():
-    """Give each module the policy pytest-asyncio expects.
+@pytest.fixture(autouse=True)
+def isolated_asyncio_policy():
+    """Do not leak a sync helper's running loop into the next async test.
 
-    Synchronous AnyIO and Playwright helpers install a default loop. Without a
-    fresh module policy, that loop leaks into the next async test and makes
-    pytest-asyncio call Runner.run from an already-running loop.
+    AnyIO and Playwright install a default loop. pytest-asyncio needs a fresh
+    policy for each test: module-scoped policies are restored during teardown.
     """
     policy = asyncio.DefaultEventLoopPolicy()
     asyncio.set_event_loop_policy(policy)
-    return policy
+    yield
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None and not loop.is_running():
+        loop.close()
+    asyncio.set_event_loop_policy(asyncio.DefaultEventLoopPolicy())
