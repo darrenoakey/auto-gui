@@ -96,7 +96,7 @@ By default, the server runs on all interfaces at port 2000. You can change this:
 
 - **Pin external services** — Use `./run add` to put frequently-visited internal tools, staging environments, or documentation sites right alongside your local services.
 
-- **Run quality checks** — If you're contributing, `./run check` runs the full test suite in one step.
+- **Run quality checks** — `./run remote-check` runs the full suite for the exact committed HEAD on the configured test Mac. Configure `local/config.toml` as described in `AGENTS.md`. On a test host, `./run check` runs the suite directly.
 
 ## License
 

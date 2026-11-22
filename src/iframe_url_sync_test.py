@@ -217,15 +217,19 @@ def browser_context():
     try:
         browser = pw.chromium.launch()
     except Exception:
-        shells = sorted(
-            Path.home().glob(
-                "Library/Caches/ms-playwright/chromium_headless_shell-*"
-                "/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+        chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        if chrome.is_file():
+            browser = pw.chromium.launch(executable_path=str(chrome))
+        else:
+            shells = sorted(
+                Path.home().glob(
+                    "Library/Caches/ms-playwright/chromium_headless_shell-*"
+                    "/chrome-headless-shell-mac-*/chrome-headless-shell"
+                )
             )
-        )
-        if not shells:
-            raise
-        browser = pw.chromium.launch(executable_path=str(shells[-1]))
+            if not shells:
+                raise
+            browser = pw.chromium.launch(executable_path=str(shells[-1]))
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     try:
         yield context

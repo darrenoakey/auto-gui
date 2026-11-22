@@ -8,7 +8,8 @@ Commands:
     remove  Remove a manual website from the dashboard
     list    List all manual websites
     test    Run tests
-    check   Run all quality gates
+    check    Run the full suite on this host (only for an authorized test host)
+    remote-check Check the exact committed HEAD on the configured test Mac
     deploy  Restart the auto-managed server and wait until it answers
 """
 import argparse
@@ -44,6 +45,11 @@ def _venv_usable() -> bool:
     return probe.returncode == 0
 
 
+def args_check_only() -> bool:
+    """Remote-check uses only the standard library on the release host."""
+    return len(sys.argv) > 1 and sys.argv[1] == "remote-check"
+
+
 def ensure_venv() -> None:
     """Runs this script from the project venv, creating and syncing it first.
 
@@ -52,6 +58,8 @@ def ensure_venv() -> None:
     not leave auto-gui without fastapi on its next restart.
     """
     if Path(sys.prefix).resolve() == VENV.resolve():
+        return
+    if args_check_only():
         return
     if not _venv_usable():
         shutil.rmtree(VENV, ignore_errors=True)
@@ -130,6 +138,14 @@ def run_check(args):
 
     print("\nAll quality gates passed!")
     sys.exit(0)
+
+
+def run_remote_check(args):
+    """Run the complete suite on the configured test Mac, never locally."""
+    sys.path.insert(0, str(get_project_root() / "src"))
+    from remote_check import run_remote_check
+
+    run_remote_check(get_project_root())
 
 
 def run_add(args):
@@ -233,6 +249,11 @@ def main():
     # check command
     check_parser = subparsers.add_parser("check", help="Run all quality gates")
     check_parser.set_defaults(func=run_check)
+
+    remote_parser = subparsers.add_parser(
+        "remote-check", help="Check the exact committed HEAD on the configured test Mac"
+    )
+    remote_parser.set_defaults(func=run_remote_check)
 
     # deploy command
     deploy_parser = subparsers.add_parser("deploy", help="Restart production and wait until healthy")

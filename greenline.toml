@@ -9,7 +9,7 @@ main_branch = "master"
 # Preserve relevant coverage; run broader/external suites only when intentionally
 # relevant. Product growth must not increase standard release time. Exit nonzero
 # on any relevant failure; support concurrent worktrees.
-check = "./run check"
+check = "./run remote-check"
 
 # Deploy command. cwd = the canonical checkout. Must rebuild/restart prod,
 # health-check, exit nonzero on unhealthy, and be idempotent (safe to re-run).
