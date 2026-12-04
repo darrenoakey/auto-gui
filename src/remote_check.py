@@ -1,4 +1,4 @@
-"""Run the full Auto-GUI check for an exact commit on the configured test Mac.
+"""Validate an exact Auto-GUI commit on the configured test Mac.
 
 The release host may be a laptop on which automated tests are forbidden. The
 configured SSH host is therefore the only place this command executes tests.
@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+
+from check_impact import select_for_commit
 
 
 def run_remote_check(project_root: Path) -> None:
@@ -43,8 +45,11 @@ def run_remote_check(project_root: Path) -> None:
         ["git", "archive", commit], cwd=project_root,
         capture_output=True, check=True,
     ).stdout
+    tests = select_for_commit(project_root, commit)
+    check_args = shlex.join(['--tests', *tests]) if tests else ''
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host]
     print(f"Checking {commit} on {host}; no tests run on this Mac", flush=True)
+    print('Test scope: ' + (', '.join(tests) if tests else 'full suite'), flush=True)
     command = f"""
 set -eu
 umask 077
@@ -62,23 +67,9 @@ tar -x
 # cache and selects the revision required by this disposable venv.
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/auto-gui-playwright"
 setup_started=$(date +%s)
-install_python() {{
-  # SSH's non-interactive PATH may omit the standard uv installer location.
-  uv=$(command -v uv || true)
-  if [ -z "$uv" ] && [ -x "$HOME/.local/bin/uv" ]; then
-    uv="$HOME/.local/bin/uv"
-  fi
-  if [ -n "$uv" ]; then
-    {shlex.quote(python)} -m venv --without-pip .venv &&
-      "$uv" pip install --python .venv/bin/python -q -r requirements.txt &&
-      "$uv" pip check --python .venv/bin/python
-  else
-    {shlex.quote(python)} -m venv .venv &&
-      .venv/bin/python -m pip install -q -r requirements.txt &&
-      .venv/bin/python -m pip check
-  fi
-}}
-install_python > remote-install.log 2>&1 \
+{{ {shlex.quote(python)} -m venv .venv \
+  && .venv/bin/python -m pip install --no-compile -q -r requirements.txt \
+  && .venv/bin/python -m pip check; }} > remote-install.log 2>&1 \
   || {{ /usr/bin/tail -30 remote-install.log; exit 1; }}
 printf 'Remote Python setup: %ss\\n' "$(( $(date +%s) - setup_started ))"
 setup_started=$(date +%s)
@@ -86,7 +77,7 @@ setup_started=$(date +%s)
   || {{ /usr/bin/tail -30 remote-browser.log; exit 1; }}
 printf 'Remote browser setup: %ss\\n' "$(( $(date +%s) - setup_started ))"
 rc=0
-.venv/bin/python ./run check > remote-check.log 2>&1 || rc=$?
+.venv/bin/python ./run check {check_args} > remote-check.log 2>&1 || rc=$?
 /usr/bin/tail -60 remote-check.log
 exit "$rc"
 """

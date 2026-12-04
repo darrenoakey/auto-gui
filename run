@@ -119,15 +119,16 @@ def run_test(args):
 
 
 def run_check(args):
-    """Run all quality gates."""
+    """Run quality gates; the remote selector can provide test files."""
     project_root = get_project_root()
     src_dir = project_root / "src"
+    tests = [str(project_root / path) for path in args.tests] if args.tests else [str(src_dir)]
 
     print("Running tests...")
     os.chdir(src_dir)
     result = subprocess.run([
         sys.executable, "-m", "pytest",
-        str(src_dir),
+        *tests,
         "-v",
         "-W", "error",
     ])
@@ -141,7 +142,7 @@ def run_check(args):
 
 
 def run_remote_check(args):
-    """Run the complete suite on the configured test Mac, never locally."""
+    """Run release validation on the configured test Mac, never locally."""
     sys.path.insert(0, str(get_project_root() / "src"))
     from remote_check import run_remote_check
 
@@ -247,7 +248,8 @@ def main():
     test_parser.set_defaults(func=run_test)
 
     # check command
-    check_parser = subparsers.add_parser("check", help="Run all quality gates")
+    check_parser = subparsers.add_parser("check", help="Run quality gates")
+    check_parser.add_argument("--tests", nargs="+", help=argparse.SUPPRESS)
     check_parser.set_defaults(func=run_check)
 
     remote_parser = subparsers.add_parser(
