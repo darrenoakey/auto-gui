@@ -55,7 +55,9 @@ def run_remote_check(project_root: Path) -> None:
     command = f"""
 set -u
 [ "$(hostname -s)" != "Darrens-MBP" ] || {{ echo 'Refusing to test on the laptop' >&2; exit 1; }}
-if /usr/sbin/lsof -nP -iTCP:2000 -sTCP:LISTEN >/dev/null 2>&1; then
+listeners=$(/usr/sbin/netstat -an -p tcp) || exit 1
+occupied=$(printf '%s\\n' "$listeners" | /usr/bin/awk '$NF == "LISTEN" && $4 ~ /[.]2000$/ {{ print $4 }}') || exit 1
+if [ -n "$occupied" ]; then
   echo 'Refusing: a live service listens on port 2000 on the test Mac' >&2; exit 1
 fi
 cd {target}

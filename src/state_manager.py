@@ -3,8 +3,10 @@ State manager for auto-gui.
 Handles JSON state file management for process metadata and icon state.
 """
 import json
+import os
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Optional
 
 from changes import note
@@ -66,7 +68,7 @@ def _load_state_file() -> dict:
     except json.JSONDecodeError as e:
         raise StateError(
             f"State file corrupted (invalid JSON): {state_path}. "
-            f"You may need to delete it and restart. Original error: {e}"
+            f"Preserve the file and recover it from a verified backup. Original error: {e}"
         ) from e
     except OSError as e:
         raise StateError(
@@ -75,11 +77,19 @@ def _load_state_file() -> dict:
 
 
 def _save_state_file(state_data: dict) -> None:
-    """Writes the state file to disk."""
+    """Publish a complete state file after it has been written to disk."""
     state_path = get_state_path()
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(state_path, "w") as f:
-        json.dump(state_data, f, indent=2)
+    staged = NamedTemporaryFile(mode="w", encoding="utf-8", dir=state_path.parent, prefix=".state-", delete=False)
+    staged_path = Path(staged.name)
+    try:
+        with staged:
+            json.dump(state_data, staged, indent=2)
+            staged.flush()
+            os.fsync(staged.fileno())
+        os.replace(staged_path, state_path)
+    finally:
+        staged_path.unlink(missing_ok=True)
 
 
 def load_state() -> dict:

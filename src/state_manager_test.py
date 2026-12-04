@@ -72,6 +72,19 @@ class TestLoadSaveStateFile:
         result = _load_state_file()
         assert result == data
 
+    def test_incomplete_write_preserves_previous_state(self, temp_state_dir):
+        original = {"processes": {}, "websites": {}, "last_scan": "2026-11-28T21:27:35"}
+        save_state(original)
+        state_path = get_state_path()
+        original_bytes = state_path.read_bytes()
+
+        with pytest.raises(TypeError, match="not JSON serializable"):
+            save_state({**original, "last_scan": object()})
+
+        assert state_path.read_bytes() == original_bytes
+        assert load_state() == original
+        assert not list(state_path.parent.glob(".state-*"))
+
     def test_load_adds_missing_keys(self, temp_state_dir):
         state_path = get_state_path()
         state_path.parent.mkdir(parents=True, exist_ok=True)
