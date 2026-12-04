@@ -2,7 +2,7 @@
 
 Operating notes live in `claude.md`. Production is `auto -q restart auto-gui` from this checkout (`./run serve`, port 2000). Do not start a second server by hand.
 
-Automated tests run on the configured test Mac, never on Darrens-MBP. Configure the canonical checkout's `local/config.toml` with `[remote_test]` keys `host` and `python`. `./run remote-check` archives the exact clean committed HEAD over SSH and runs its full suite there in a disposable checkout and venv, refusing to run on Darrens-MBP or beside a live Auto-GUI. Greenline uses this command. Playwright installs and reuses the exact headless Chromium revision in a dedicated cache on the test Mac; browser contexts remain isolated. `./run check` remains the local suite for development on a test host.
+Automated tests run on the configured test Mac, never on Darrens-MBP. Configure the canonical checkout's `local/config.toml` with `[remote_test]` keys `host` and `python`. `./run remote-check` archives the exact clean committed HEAD over SSH and runs its full suite there in a disposable checkout and venv, refusing to run on Darrens-MBP or beside a live Auto-GUI. Greenline uses this command. The test Mac uses `uv` when installed (including `~/.local/bin/uv`), or pip otherwise, to resolve and check the same `requirements.txt` in a fresh venv. Playwright reuses the required headless Chromium revision in a dedicated cache; browser contexts remain isolated. `./run check` remains the local suite for development on a test host.
 
 A live process whose listen socket has vanished is not restarted by auto. `src/health.py` probes `/healthz` and exits so watch can respawn it. Keep `/healthz` free of state reads and process scans.
 

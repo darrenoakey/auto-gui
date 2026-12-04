@@ -62,8 +62,23 @@ tar -x
 # cache and selects the revision required by this disposable venv.
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/auto-gui-playwright"
 setup_started=$(date +%s)
-{{ {shlex.quote(python)} -m venv .venv \
-  && .venv/bin/python -m pip install -q -r requirements.txt; }} > remote-install.log 2>&1 \
+install_python() {{
+  # SSH's non-interactive PATH may omit the standard uv installer location.
+  uv=$(command -v uv || true)
+  if [ -z "$uv" ] && [ -x "$HOME/.local/bin/uv" ]; then
+    uv="$HOME/.local/bin/uv"
+  fi
+  if [ -n "$uv" ]; then
+    {shlex.quote(python)} -m venv --without-pip .venv &&
+      "$uv" pip install --python .venv/bin/python -q -r requirements.txt &&
+      "$uv" pip check --python .venv/bin/python
+  else
+    {shlex.quote(python)} -m venv .venv &&
+      .venv/bin/python -m pip install -q -r requirements.txt &&
+      .venv/bin/python -m pip check
+  fi
+}}
+install_python > remote-install.log 2>&1 \
   || {{ /usr/bin/tail -30 remote-install.log; exit 1; }}
 printf 'Remote Python setup: %ss\\n' "$(( $(date +%s) - setup_started ))"
 setup_started=$(date +%s)
