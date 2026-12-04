@@ -43,33 +43,37 @@ def run_remote_check(project_root: Path) -> None:
         ["git", "archive", commit], cwd=project_root,
         capture_output=True, check=True,
     ).stdout
-    destination = f"/tmp/auto-gui-check-{commit}"
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host]
-    subprocess.run(
-        ssh + [f"rm -rf {shlex.quote(destination)} && mkdir -p {shlex.quote(destination)} "
-               f"&& tar -x -C {shlex.quote(destination)}"],
-        input=archive, check=True,
-    )
     print(f"Checking {commit} on {host}; no tests run on this Mac", flush=True)
-    target = shlex.quote(destination)
     command = f"""
-set -u
+set -eu
+umask 077
 [ "$(hostname -s)" != "Darrens-MBP" ] || {{ echo 'Refusing to test on the laptop' >&2; exit 1; }}
 listeners=$(/usr/sbin/netstat -an -p tcp) || exit 1
 occupied=$(printf '%s\\n' "$listeners" | /usr/bin/awk '$NF == "LISTEN" && $4 ~ /[.]2000$/ {{ print $4 }}') || exit 1
 if [ -n "$occupied" ]; then
   echo 'Refusing: a live service listens on port 2000 on the test Mac' >&2; exit 1
 fi
-cd {target}
-export PLAYWRIGHT_BROWSERS_PATH={shlex.quote(destination + "/browsers")}
+destination=$(mktemp -d /tmp/auto-gui-check-{commit}.XXXXXXXX)
+trap 'rm -rf "$destination"' EXIT
+cd "$destination"
+tar -x
+# Only the headless shell is used by this suite. Playwright locks its shared
+# cache and selects the revision required by this disposable venv.
+export PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/auto-gui-playwright"
+setup_started=$(date +%s)
 {{ {shlex.quote(python)} -m venv .venv \
-  && .venv/bin/python -m pip install -q -r requirements.txt \
-  && .venv/bin/python -m playwright install chromium; }} > remote-install.log 2>&1 \
+  && .venv/bin/python -m pip install -q -r requirements.txt; }} > remote-install.log 2>&1 \
   || {{ /usr/bin/tail -30 remote-install.log; exit 1; }}
-.venv/bin/python ./run check > remote-check.log 2>&1
-rc=$?
+printf 'Remote Python setup: %ss\\n' "$(( $(date +%s) - setup_started ))"
+setup_started=$(date +%s)
+.venv/bin/python -m playwright install --only-shell chromium > remote-browser.log 2>&1 \
+  || {{ /usr/bin/tail -30 remote-browser.log; exit 1; }}
+printf 'Remote browser setup: %ss\\n' "$(( $(date +%s) - setup_started ))"
+rc=0
+.venv/bin/python ./run check > remote-check.log 2>&1 || rc=$?
 /usr/bin/tail -60 remote-check.log
-exit $rc
+exit "$rc"
 """
-    result = subprocess.run(ssh + [command])
+    result = subprocess.run(ssh + [command], input=archive)
     sys.exit(result.returncode)
